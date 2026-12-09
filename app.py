@@ -42,19 +42,20 @@ with st.sidebar:
     if classes:
         for c in classes:
             loc = f" · {c['location']}" if c["location"] else ""
-            st.write(f"**{c['start_time']}–{c['end_time']}** {c['module']}{loc}")
+            kind = f" ({c['type']})" if c.get("type") else ""
+            st.write(f"**{c['start_time']}–{c['end_time']}** {c['module']}{kind}{loc}")
     else:
         st.caption("No classes today.")
 
-    if st.button("Refresh timetable"):
+    if st.button("Sync timetable"):
         with st.spinner("Downloading timetable…"):
             try:
-                r = tools.import_timetable()
-                st.toast(f"Imported {r['imported']} classes ({r['from']} to {r['to']})")
+                r = tools.sync_timetable()
+                st.toast(f"Synced {r['upcoming']} upcoming events")
             except Exception as e:
                 st.error(str(e))
-    if last := tools.timetable_imported_at():
-        st.caption(f"Timetable last imported {last}")
+    if last := tools.timetable_synced_at():
+        st.caption(f"Timetable last synced {last}")
 
     if st.button("Clear chat"):
         st.session_state.agent.reset()

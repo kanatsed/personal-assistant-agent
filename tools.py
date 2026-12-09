@@ -135,21 +135,25 @@ def remove_class(class_id: int) -> dict:
 
 
 def get_schedule(day: str | None = None) -> dict:
-    """Classes on one date: weekly manual classes + imported sessions on that date."""
+    """Classes on one date: synced timetable events + any manual weekly classes."""
     on = _resolve_day(day)
     weekday = DAYS[on.weekday()]
     with get_conn() as conn:
+        events = conn.execute(
+            "SELECT start_at, end_at, module, type, location FROM events WHERE date(start_at) = ?",
+            (on.isoformat(),),
+        ).fetchall()
         manual = conn.execute(
             "SELECT id, start_time, end_time, module, location FROM classes WHERE day = ?",
             (weekday,),
         ).fetchall()
-        imported = conn.execute(
-            "SELECT start_time, end_time, module, location FROM timetable_events WHERE on_date = ?",
-            (on.isoformat(),),
-        ).fetchall()
-    classes = [{**dict(r), "source": "manual"} for r in manual]
-    # Imported sessions have no id: they're managed by re-importing, not remove_class.
-    classes += [{"id": None, **dict(r), "source": "timetable"} for r in imported]
+    # Timetable events have no id: they're managed by syncing, not remove_class.
+    classes = [
+        {"id": None, "start_time": e["start_at"][11:16], "end_time": e["end_at"][11:16],
+         "module": e["module"], "type": e["type"], "location": e["location"], "source": "timetable"}
+        for e in events
+    ]
+    classes += [{**dict(r), "type": None, "source": "manual"} for r in manual]
     classes.sort(key=lambda c: c["start_time"])
     return {"day": weekday, "date": on.isoformat(), "classes": classes}
 
@@ -164,31 +168,39 @@ def get_week_schedule() -> dict:
     return week
 
 
-# ---------- timetable import (.ics) ----------
+# ---------- timetable sync (.ics) ----------
 
 # Tabula titles end in the module code plus a letter for the session type,
 # e.g. "CS258 Database Systems CS258L".
 SESSION_TYPES = {"L": "lecture", "S": "seminar", "P": "lab"}
 
 
-def _clean_title(summary: str) -> str:
-    """'CS260 Algorithms CS260L {2-10}' -> 'CS260 Algorithms lecture'."""
+def _split_title(summary: str) -> tuple[str, str | None]:
+    """'CS260 Algorithms CS260L {2-10}' -> ('CS260 Algorithms', 'lecture')."""
     words = re.sub(r"\{[^}]*\}", "", summary).split()  # drop week lists like {2-10}
     if not words:
-        return "Untitled"
-    code = words[0]
-    return " ".join(
-        SESSION_TYPES[w[-1]] if w != code and w[:-1] == code and w[-1] in SESSION_TYPES else w
-        for w in words
-    )
+        return "Untitled", None
+    code, kind, kept = words[0], None, []
+    for w in words:
+        # A word like "CS260L" is the code plus a one-letter session type.
+        if w != code and w.startswith(code) and len(w) == len(code) + 1:
+            kind = SESSION_TYPES.get(w[-1])
+        else:
+            kept.append(w)
+    return " ".join(kept), kind
+
+
+def _to_uk(value: datetime) -> datetime:
+    """Convert to UK local time; times without a zone are already local."""
+    return (value if value.tzinfo else value.replace(tzinfo=UK)).astimezone(UK)
 
 
 def parse_ics(ics: str | bytes) -> list[dict]:
-    """Turn .ics text into dated sessions in UK local time.
+    """Turn .ics text into dated events in UK local time.
 
-    Skips cancelled and all-day events. Each event is one session (Tabula
+    Skips cancelled and all-day events. Each VEVENT is one session (Tabula
     lists every occurrence separately rather than using repeat rules)."""
-    sessions = []
+    events = []
     for ev in icalendar.Calendar.from_ical(ics).walk("VEVENT"):
         if str(ev.get("STATUS", "")).upper() == "CANCELLED":
             continue
@@ -199,19 +211,17 @@ def parse_ics(ics: str | bytes) -> list[dict]:
             end = ev.decoded("DTEND")
         else:
             end = start + (ev.decoded("DURATION") if "DURATION" in ev else timedelta(hours=1))
-        # Times without a zone are local; UTC times ("Z") get converted, so
-        # BST is handled for us.
-        start = (start if start.tzinfo else start.replace(tzinfo=UK)).astimezone(UK)
-        end = (end if end.tzinfo else end.replace(tzinfo=UK)).astimezone(UK)
-        sessions.append({
-            "uid": str(ev.get("UID") or f"{start.isoformat()}-{ev.get('SUMMARY')}"),
-            "on_date": start.date().isoformat(),
-            "start_time": start.strftime("%H:%M"),
-            "end_time": end.strftime("%H:%M"),
-            "module": _clean_title(str(ev.get("SUMMARY", ""))),
+        start, end = _to_uk(start), _to_uk(end)  # UTC "Z" times -> GMT/BST
+        module, kind = _split_title(str(ev.get("SUMMARY", "")))
+        events.append({
+            "uid": str(ev.get("UID") or f"{start.isoformat()}-{module}"),
+            "start_at": start.strftime("%Y-%m-%dT%H:%M"),
+            "end_at": end.strftime("%Y-%m-%dT%H:%M"),
+            "module": module,
+            "type": kind,
             "location": str(ev["LOCATION"]) if ev.get("LOCATION") else None,
         })
-    return sessions
+    return events
 
 
 def _download_ics() -> bytes:
@@ -229,30 +239,33 @@ def _download_ics() -> bytes:
         raise RuntimeError(f"Couldn't download the timetable ({type(e).__name__})") from None
 
 
-def import_timetable(ics: str | bytes | None = None) -> dict:
-    """Replace imported sessions with the ones in the .ics (downloaded if not given)."""
-    sessions = parse_ics(ics if ics is not None else _download_ics())
-    if not sessions:
+def sync_timetable(ics: str | bytes | None = None, now: datetime | None = None) -> dict:
+    """Sync events from the .ics (downloaded if not given).
+
+    Future events (starting from `now`) are deleted and re-inserted, so changes
+    are picked up and re-running never duplicates. Past events are history:
+    added if missing (e.g. on the first sync) but never changed."""
+    now_str = (now or datetime.now(UK)).strftime("%Y-%m-%dT%H:%M")
+    events = parse_ics(ics if ics is not None else _download_ics())
+    if not events:
         # Probably a bad download: keep the old timetable rather than wiping it.
         raise ValueError("No classes found in the calendar; kept the existing timetable.")
+    future = [e for e in events if e["start_at"] >= now_str]
+    past = [e for e in events if e["start_at"] < now_str]
+    columns = "(uid, start_at, end_at, module, type, location) VALUES (:uid, :start_at, :end_at, :module, :type, :location)"
     with get_conn() as conn:  # one transaction: all-or-nothing
-        conn.execute("DELETE FROM timetable_events")
-        conn.executemany(
-            "INSERT OR REPLACE INTO timetable_events VALUES "
-            "(:uid, :on_date, :start_time, :end_time, :module, :location)",
-            sessions,
-        )
-        conn.execute(
-            "INSERT OR REPLACE INTO settings VALUES ('timetable_imported_at', ?)",
-            (datetime.now(UK).strftime("%Y-%m-%d %H:%M"),),
-        )
-    dates = sorted(s["on_date"] for s in sessions)
-    return {"imported": len(sessions), "from": dates[0], "to": dates[-1]}
+        replaced = conn.execute("DELETE FROM events WHERE start_at >= ?", (now_str,)).rowcount
+        conn.executemany(f"INSERT OR REPLACE INTO events {columns}", future)
+        before = conn.total_changes
+        conn.executemany(f"INSERT OR IGNORE INTO events {columns}", past)
+        past_added = conn.total_changes - before
+        conn.execute("INSERT OR REPLACE INTO settings VALUES ('timetable_synced_at', ?)", (now_str.replace("T", " "),))
+    return {"upcoming": len(future), "replaced": replaced, "past_added": past_added}
 
 
-def timetable_imported_at() -> str | None:
+def timetable_synced_at() -> str | None:
     with get_conn() as conn:
-        row = conn.execute("SELECT value FROM settings WHERE key = 'timetable_imported_at'").fetchone()
+        row = conn.execute("SELECT value FROM settings WHERE key = 'timetable_synced_at'").fetchone()
     return row["value"] if row else None
 
 
@@ -300,7 +313,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "add_class",
-        "description": "Manually add a weekly recurring class (for things not in the imported university timetable).",
+        "description": "Manually add a weekly recurring class (for things not in the synced university timetable).",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -315,7 +328,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "remove_class",
-        "description": "Remove a manually added class by id. Imported timetable classes (id null) can't be removed this way.",
+        "description": "Remove a manually added class by id. Synced timetable events (id null) can't be removed this way.",
         "input_schema": {
             "type": "object",
             "properties": {"class_id": {"type": "integer"}},
@@ -324,7 +337,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "get_schedule",
-        "description": "Get classes on one date (imported timetable + manual weekly classes).",
+        "description": "Get classes on one date (synced timetable events + manual weekly classes).",
         "input_schema": {
             "type": "object",
             "properties": {"day": {"type": "string", "description": "'today', 'tomorrow', a weekday name (= the next one, today included) or YYYY-MM-DD"}},
@@ -336,8 +349,8 @@ TOOL_SCHEMAS = [
         "input_schema": {"type": "object", "properties": {}},
     },
     {
-        "name": "import_timetable",
-        "description": "Download the user's university timetable from their calendar link and replace previously imported classes. Use when they ask to import, refresh or sync their timetable.",
+        "name": "sync_timetable",
+        "description": "Download the user's university timetable from their calendar link and replace all future events with it. Use when they ask to import, refresh or sync their timetable.",
         "input_schema": {"type": "object", "properties": {}},
     },
 ]
@@ -351,7 +364,7 @@ TOOL_FUNCTIONS = {
     "remove_class": remove_class,
     "get_schedule": get_schedule,
     "get_week_schedule": get_week_schedule,
-    "import_timetable": import_timetable,
+    "sync_timetable": sync_timetable,
 }
 
 
