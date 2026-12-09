@@ -41,6 +41,17 @@ def init_db():
                 location    TEXT
             );
 
+            -- Dated sessions imported from the university .ics feed.
+            -- Replaced wholesale on every import; manual classes live in `classes`.
+            CREATE TABLE IF NOT EXISTS timetable_events (
+                uid         TEXT PRIMARY KEY,       -- UID from the .ics file
+                on_date     TEXT NOT NULL,          -- YYYY-MM-DD (UK time)
+                start_time  TEXT NOT NULL,          -- HH:MM
+                end_time    TEXT NOT NULL,          -- HH:MM
+                module      TEXT NOT NULL,
+                location    TEXT
+            );
+
             CREATE TABLE IF NOT EXISTS settings (
                 key   TEXT PRIMARY KEY,
                 value TEXT NOT NULL

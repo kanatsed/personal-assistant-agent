@@ -20,6 +20,7 @@ Today is {today.strftime('%A %d %B %Y')} ({today.isoformat()}).
 Rules:
 - When the user says they ate something, estimate calories and protein using typical UK portions, call log_meal, and tell them the estimate is approximate.
 - Always use tools to read stored data instead of guessing.
+- The timetable is imported from the university calendar (dated sessions, so holidays have no classes) plus any weekly classes the user added manually.
 - When planning (meals, gym, study), check the schedule and nutrition first.
 - Be concise and practical."""
 

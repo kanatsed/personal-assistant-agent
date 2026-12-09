@@ -46,6 +46,16 @@ with st.sidebar:
     else:
         st.caption("No classes today.")
 
+    if st.button("Refresh timetable"):
+        with st.spinner("Downloading timetable…"):
+            try:
+                r = tools.import_timetable()
+                st.toast(f"Imported {r['imported']} classes ({r['from']} to {r['to']})")
+            except Exception as e:
+                st.error(str(e))
+    if last := tools.timetable_imported_at():
+        st.caption(f"Timetable last imported {last}")
+
     if st.button("Clear chat"):
         st.session_state.agent.reset()
         st.session_state.chat = []
