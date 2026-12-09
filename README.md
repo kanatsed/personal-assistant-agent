@@ -5,6 +5,7 @@ An LLM-powered personal assistant that tracks nutrition and manages a university
 > "Had a chicken wrap and a protein shake" → estimates and logs calories and protein
 > "Sync my timetable" → downloads the university calendar (.ics) and stores every dated event
 > "What have I got tomorrow?" → reads the timetable
+> "How was my protein this week?" → daily totals, averages and days the target was met
 > "I've got lectures till 4, how much protein do I still need today?" → combines both
 
 ## How it works
@@ -25,8 +26,9 @@ User ──▶ Streamlit UI / CLI
 ```
 
 - **Agent loop:** the model gets the conversation and a set of JSON-schema tools. When it responds with `tool_use`, the matching Python function runs and the result is sent back. This repeats until the model replies with text, with a cap on steps.
-- **Tools:** `log_meal`, `delete_meal`, `get_daily_nutrition`, `set_targets`, `add_class`, `remove_class`, `get_schedule`, `get_week_schedule`, `sync_timetable`.
+- **Tools:** `log_meal`, `delete_meal`, `get_daily_nutrition`, `get_nutrition_history`, `set_targets`, `add_class`, `remove_class`, `get_schedule`, `get_week_schedule`, `sync_timetable`.
 - **Timetable sync:** reads a private `.ics` link (Warwick Tabula export) from `.env` and stores real dated events (start/end, module, type, location), since the timetable changes week to week. Each sync replaces all future events in one transaction, so re-running never duplicates; past events are kept as history. Times are converted from UTC to UK time, cancelled/all-day events are skipped, and a failed download keeps the old timetable. Error messages never include the link, since it contains a private token.
+- **Nutrition tab:** Altair bar charts of daily calories and protein for the last 7 or 30 days, each with its target line (two charts rather than one with two y-axes). Days with nothing logged show as gaps and are left out of averages, so forgetting to log doesn't look like eating nothing. A table view is included.
 - **Error handling:** tool exceptions go back to the model as `is_error` results so it can recover, rather than crashing the app.
 
 ## Setup
@@ -42,10 +44,9 @@ pytest                 # tests
 
 ## Tech
 
-Python · Anthropic API (tool use) · SQLite · Streamlit · pytest
+Python · Anthropic API (tool use) · SQLite · Streamlit · Altair · icalendar · pytest
 
 ## Roadmap
 
-- Weekly nutrition charts
 - Free-time finder and meal/gym planning
 - Persistent chat history

@@ -116,6 +116,56 @@ def get_daily_nutrition(day: str | None = None) -> dict:
     return {"date": day, "meals": meals, "totals": totals, "targets": targets, "remaining": remaining}
 
 
+def get_nutrition_history(days: int = 7) -> dict:
+    """Daily calorie/protein totals for the last `days` days (today included).
+
+    Days with no meals are returned with logged=False. They're left out of the
+    averages, because an unlogged day usually means "forgot", not "ate nothing"."""
+    days = max(1, min(int(days), 365))
+    today = date.today()
+    start = today - timedelta(days=days - 1)
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT eaten_on, SUM(calories) AS calories, SUM(protein_g) AS protein_g "
+            "FROM meals WHERE eaten_on BETWEEN ? AND ? GROUP BY eaten_on",
+            (start.isoformat(), today.isoformat()),
+        ).fetchall()
+    by_day = {r["eaten_on"]: r for r in rows}
+
+    history = []
+    for i in range(days):
+        d = start + timedelta(days=i)
+        r = by_day.get(d.isoformat())
+        history.append({
+            "date": d.isoformat(),
+            "weekday": DAYS[d.weekday()],
+            "logged": r is not None,
+            "calories": int(r["calories"]) if r else 0,
+            "protein_g": round(r["protein_g"], 1) if r else 0.0,
+            "in_progress": d == today,  # today's totals may still grow
+        })
+
+    targets = get_targets()
+    logged = [h for h in history if h["logged"]]
+
+    def avg(key):
+        return round(sum(h[key] for h in logged) / len(logged), 1) if logged else None
+
+    summary = {
+        "days": days,
+        "days_logged": len(logged),
+        "avg_calories": avg("calories"),
+        "avg_protein_g": avg("protein_g"),
+        "days_protein_target_met": (
+            sum(h["protein_g"] >= targets["protein_g"] for h in logged) if targets["protein_g"] else None
+        ),
+        "days_over_calorie_target": (
+            sum(h["calories"] > targets["calories"] for h in logged) if targets["calories"] else None
+        ),
+    }
+    return {"from": start.isoformat(), "to": today.isoformat(), "targets": targets, "summary": summary, "history": history}
+
+
 # ---------- schedule ----------
 
 def add_class(module: str, day: str, start_time: str, end_time: str, location: str | None = None) -> dict:
@@ -304,6 +354,14 @@ TOOL_SCHEMAS = [
         },
     },
     {
+        "name": "get_nutrition_history",
+        "description": "Get daily calorie and protein totals for the last N days (today included), with averages and how many days hit the targets. Use for trend questions like 'how was my protein this week?'. Days with nothing logged are excluded from averages; today may be incomplete.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"days": {"type": "integer", "description": "How many days back, e.g. 7 for this week, 30 for this month. Default 7."}},
+        },
+    },
+    {
         "name": "set_targets",
         "description": "Set the user's daily calorie and/or protein targets.",
         "input_schema": {
@@ -359,6 +417,7 @@ TOOL_FUNCTIONS = {
     "log_meal": log_meal,
     "delete_meal": delete_meal,
     "get_daily_nutrition": get_daily_nutrition,
+    "get_nutrition_history": get_nutrition_history,
     "set_targets": set_targets,
     "add_class": add_class,
     "remove_class": remove_class,
