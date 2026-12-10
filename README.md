@@ -30,6 +30,7 @@ User ──▶ Streamlit UI / CLI
 - **Tools:** `log_meal`, `delete_meal`, `get_daily_nutrition`, `get_nutrition_history`, `set_targets`, `add_class`, `remove_class`, `get_schedule`, `get_week_schedule`, `find_free_time`, `sync_timetable`.
 - **Timetable sync:** reads a private `.ics` link (Warwick Tabula export) from `.env` and stores real dated events (start/end, module, type, location), since the timetable changes week to week. Each sync replaces all future events in one transaction, so re-running never duplicates; past events are kept as history. Times are converted from UTC to UK time, cancelled/all-day events are skipped, and a failed download keeps the old timetable. Error messages never include the link, since it contains a private token.
 - **Free-time finder:** gaps between classes are calculated in Python, not by the model, because LLMs are unreliable at time arithmetic. It merges overlapping classes, skips time already passed today and ignores gaps that are too short; the model then plans gym, meals or study inside those slots.
+- **Saved chat:** each finished turn, including tool calls, is stored in SQLite, so the conversation survives refreshes and restarts. Everything is kept, but only the last 20 exchanges are sent to the model to limit cost. Messages are stamped with the time sent, so "today" in an old message isn't misread.
 - **Nutrition tab:** Altair bar charts of daily calories and protein for the last 7 or 30 days, each with its target line (two charts rather than one with two y-axes). Days with nothing logged show as gaps and are left out of averages, so forgetting to log doesn't look like eating nothing. A table view is included.
 - **Error handling:** tool exceptions go back to the model as `is_error` results so it can recover, rather than crashing the app.
 
@@ -50,4 +51,4 @@ Python · Anthropic API (tool use) · SQLite · Streamlit · Altair · icalendar
 
 ## Roadmap
 
-- Persistent chat history
+- Screenshots and a hosted demo

@@ -7,6 +7,7 @@ load_dotenv()
 import streamlit as st  # noqa: E402
 
 import charts  # noqa: E402
+import history  # noqa: E402
 import tools  # noqa: E402
 from agent import Agent  # noqa: E402
 from db import init_db  # noqa: E402
@@ -16,7 +17,8 @@ init_db()
 
 if "agent" not in st.session_state:
     st.session_state.agent = Agent()
-    st.session_state.chat = []  # (role, text) pairs for display
+    # (role, text) pairs for display, restored from the saved conversation
+    st.session_state.chat = history.to_chat(st.session_state.agent.messages)
 
 # ---------- sidebar: today at a glance ----------
 with st.sidebar:
@@ -61,7 +63,7 @@ with st.sidebar:
     if last := tools.timetable_synced_at():
         st.caption(f"Timetable last synced {last}")
 
-    if st.button("Clear chat"):
+    if st.button("Clear chat", help="Permanently deletes the saved conversation. Meals and classes are kept."):
         st.session_state.agent.reset()
         st.session_state.chat = []
         st.rerun()

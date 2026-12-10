@@ -1,4 +1,4 @@
-"""SQLite storage for meals, classes and settings."""
+"""SQLite storage for meals, classes, chat history and settings."""
 
 import sqlite3
 from contextlib import contextmanager
@@ -54,6 +54,14 @@ def init_db():
                 location    TEXT
             );
             CREATE INDEX IF NOT EXISTS events_start ON events (start_at);
+
+            -- Chat history in the API's message format (see history.py).
+            CREATE TABLE IF NOT EXISTS messages (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                role        TEXT NOT NULL,          -- user / assistant
+                content     TEXT NOT NULL,          -- JSON list of content blocks
+                created_at  TEXT DEFAULT CURRENT_TIMESTAMP
+            );
 
             CREATE TABLE IF NOT EXISTS settings (
                 key   TEXT PRIMARY KEY,
