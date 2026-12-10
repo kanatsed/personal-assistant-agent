@@ -1,5 +1,7 @@
-anthropic
-python-dotenv
-streamlit
-pytest
-icalendar
+anthropic~=2.18
+python-dotenv~=1.2
+streamlit~=1.68
+altair~=6.4
+pandas~=3.1
+icalendar~=7.3
+pytest~=9.2

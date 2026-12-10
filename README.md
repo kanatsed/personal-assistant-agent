@@ -9,6 +9,12 @@ An LLM-powered personal assistant that tracks nutrition and manages a university
 > "How was my protein this week?" → daily totals, averages and days the target was met
 > "I've got lectures till 4, how much protein do I still need today?" → combines both
 
+![Planning a gym session around classes](docs/chat.png)
+
+![Nutrition tab with daily calories and protein against targets](docs/nutrition.png)
+
+*Screenshots use the demo's made-up data.*
+
 ## How it works
 
 ```
@@ -45,10 +51,24 @@ python main.py         # or terminal
 pytest                 # tests
 ```
 
+## Public demo
+
+The app has no login, so any copy without a `.env` file runs as a demo (or set `DEMO_MODE=1`):
+
+- Each visitor gets a separate temporary SQLite database filled with made-up meals and classes.
+- Messages are limited per visitor and per day, to cap API costs.
+- The real timetable link is never loaded, and error details aren't shown.
+
+To host it on Streamlit Community Cloud, deploy `app.py` with Python 3.12 and add one secret:
+
+```toml
+ANTHROPIC_API_KEY = "a separate key with a low spend limit"
+```
+
 ## Tech
 
 Python · Anthropic API (tool use) · SQLite · Streamlit · Altair · icalendar · pytest
 
 ## Roadmap
 
-- Screenshots and a hosted demo
+- Hosted demo

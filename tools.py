@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import icalendar
 
-from db import get_conn
+from db import get_conn, session_path
 
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 UK = ZoneInfo("Europe/London")
@@ -339,6 +339,8 @@ def parse_ics(ics: str | bytes) -> list[dict]:
 
 def _download_ics() -> bytes:
     """Fetch the calendar from TIMETABLE_ICS_URL (set in .env)."""
+    if session_path.get():  # never load the owner's real timetable for a visitor
+        raise ValueError("Syncing is turned off in the demo, which uses a sample timetable.")
     url = os.getenv("TIMETABLE_ICS_URL", "").strip().strip("\"'")
     if not url:
         raise ValueError("TIMETABLE_ICS_URL is not set in .env")

@@ -2,15 +2,20 @@
 
 import sqlite3
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 DB_PATH = Path(__file__).parent / "assistant.db"
+
+# Set only in demo mode, to the current visitor's own database. A ContextVar
+# because Streamlit runs each visitor in a separate thread.
+session_path: ContextVar[Path | None] = ContextVar("session_path", default=None)
 
 
 @contextmanager
 def get_conn():
     """Open a connection, commit on success, always close."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(session_path.get() or DB_PATH)
     conn.row_factory = sqlite3.Row  # rows behave like dicts
     try:
         yield conn

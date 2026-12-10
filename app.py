@@ -4,16 +4,32 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+import logging  # noqa: E402
+import os  # noqa: E402
+import time  # noqa: E402
+import uuid  # noqa: E402
+
 import streamlit as st  # noqa: E402
 
 import charts  # noqa: E402
+import demo  # noqa: E402
 import history  # noqa: E402
 import tools  # noqa: E402
 from agent import Agent  # noqa: E402
 from db import init_db  # noqa: E402
 
 st.set_page_config(page_title="Personal Assistant", page_icon="📅", layout="wide")
-init_db()
+
+DEMO = demo.is_demo()
+if DEMO:
+    # Hosted servers run on UTC; make "today" mean today in the UK.
+    if hasattr(time, "tzset"):
+        os.environ["TZ"] = "Europe/London"
+        time.tzset()
+    # Must come before anything touches the database.
+    demo.open_session(st.session_state.setdefault("demo_id", uuid.uuid4().hex))
+else:
+    init_db()
 
 if "agent" not in st.session_state:
     st.session_state.agent = Agent()
@@ -53,7 +69,7 @@ with st.sidebar:
     if free:
         st.caption("Free: " + ", ".join(f"{f['start']}–{f['end']}" for f in free))
 
-    if st.button("Sync timetable"):
+    if not DEMO and st.button("Sync timetable"):
         with st.spinner("Downloading timetable…"):
             try:
                 r = tools.sync_timetable()
@@ -70,6 +86,13 @@ with st.sidebar:
 
 # ---------- main area: chat + nutrition tabs ----------
 st.title("Personal Assistant")
+if DEMO:
+    used = st.session_state.setdefault("demo_used", 0)
+    st.info(
+        "**Demo with made-up data.** You have your own temporary copy, so change anything you like. "
+        "Please don't enter personal information: messages are sent to the Claude API. "
+        f"{max(demo.SESSION_LIMIT - used, 0)} messages left."
+    )
 chat_tab, nutrition_tab = st.tabs(["Chat", "Nutrition"])
 
 with chat_tab:
@@ -77,7 +100,25 @@ with chat_tab:
         with st.chat_message(role):
             st.markdown(text)
 
-    if prompt := st.chat_input("Log a meal, add a class, or ask about your day…"):
+    prompt = None
+    if DEMO and not st.session_state.chat:
+        st.caption("Try one of these:")
+        for col, example in zip(st.columns(len(demo.EXAMPLES)), demo.EXAMPLES):
+            if col.button(example, width="stretch"):
+                prompt = example
+    typed = st.chat_input(
+        "Log a meal, add a class, or ask about your day…", max_chars=demo.MAX_CHARS if DEMO else None
+    )
+    prompt = typed or prompt
+
+    if prompt and DEMO:
+        if refused := demo.claim_message(st.session_state.demo_used):
+            st.warning(refused)
+            prompt = None
+        else:
+            st.session_state.demo_used += 1
+
+    if prompt:
         st.session_state.chat.append(("user", prompt))
         with st.chat_message("user"):
             st.markdown(prompt)
@@ -86,7 +127,9 @@ with chat_tab:
                 try:
                     reply = st.session_state.agent.chat(prompt)
                 except Exception as e:
-                    reply = f"Error: {e}"
+                    logging.exception("Chat failed")
+                    # Visitors don't need to see internal error details.
+                    reply = "Sorry, something went wrong. Please try again." if DEMO else f"Error: {e}"
             st.markdown(reply)
         st.session_state.chat.append(("assistant", reply))
         st.rerun()  # refresh the sidebar and charts with any new data

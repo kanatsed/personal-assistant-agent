@@ -45,7 +45,7 @@ def nutrition_chart(history: list[dict], field: str, label: str, unit: str, targ
         )
         .encode(
             x=x,
-            y=alt.Y("value:Q", title=f"{label} ({unit})", axis=alt.Axis(gridColor="#e7e7e7", gridOpacity=0.4)),
+            y=alt.Y("value:Q", title=f"{label} ({unit})", axis=alt.Axis(gridColor="#888888", gridOpacity=0.2)),
             opacity=alt.condition("datum.in_progress", alt.value(0.45), alt.value(1.0)),
             tooltip=[
                 alt.Tooltip("full_date:N", title="Date"),
@@ -67,5 +67,5 @@ def nutrition_chart(history: list[dict], field: str, label: str, unit: str, targ
     # The target is named in the subtitle so no label can collide with a bar.
     subtitle = f"Grey line: target {target:,.0f} {unit}" if target else "No target set"
     return alt.layer(*layers).properties(
-        height=260, title=alt.TitleParams(label, subtitle=subtitle, anchor="start")
+        height=260, title=alt.TitleParams(label, subtitle=subtitle, subtitleColor=TARGET_COLOR, anchor="start")
     )
