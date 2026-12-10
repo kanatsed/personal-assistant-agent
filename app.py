@@ -47,6 +47,9 @@ with st.sidebar:
             st.write(f"**{c['start_time']}–{c['end_time']}** {c['module']}{kind}{loc}")
     else:
         st.caption("No classes today.")
+    free = tools.find_free_time("today")["days"][0]["free"]
+    if free:
+        st.caption("Free: " + ", ".join(f"{f['start']}–{f['end']}" for f in free))
 
     if st.button("Sync timetable"):
         with st.spinner("Downloading timetable…"):

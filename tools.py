@@ -218,6 +218,69 @@ def get_week_schedule() -> dict:
     return week
 
 
+# ---------- free time ----------
+
+def _to_minutes(hhmm: str) -> int:
+    """'09:30' -> 570. Raises ValueError if it isn't a valid 24h time."""
+    parsed = datetime.strptime(hhmm, "%H:%M")
+    return parsed.hour * 60 + parsed.minute
+
+
+def _to_hhmm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def find_free_time(
+    day: str | None = None,
+    days: int = 1,
+    day_start: str = "08:00",
+    day_end: str = "22:00",
+    min_minutes: int = 30,
+    now: datetime | None = None,
+) -> dict:
+    """Gaps between classes, for `days` days from `day`, within day_start-day_end.
+
+    Overlapping classes are merged, gaps shorter than min_minutes are dropped,
+    and for today only time from `now` on counts."""
+    open_at, close_at = _to_minutes(day_start), _to_minutes(day_end)
+    if open_at >= close_at:
+        raise ValueError("day_start must be before day_end")
+    now = now or datetime.now(UK)
+    first = _resolve_day(day)
+
+    results = []
+    for i in range(max(1, min(int(days), 14))):
+        d = first + timedelta(days=i)
+        schedule = get_schedule(d.isoformat())
+        cursor = open_at  # everything before the cursor is busy or in the past
+        if d == now.date():
+            now_rounded = -(-(now.hour * 60 + now.minute) // 5) * 5  # up to next 5 min
+            cursor = max(cursor, now_rounded)
+
+        # Sweep through classes in start order, recording the gap before each one.
+        gaps = []
+        for c in schedule["classes"]:  # already sorted by start_time
+            gaps.append((cursor, min(_to_minutes(c["start_time"]), close_at)))
+            cursor = max(cursor, _to_minutes(c["end_time"]))
+        gaps.append((cursor, close_at))
+
+        free = [
+            {"start": _to_hhmm(a), "end": _to_hhmm(b), "minutes": b - a}
+            for a, b in gaps
+            if b - a >= max(1, int(min_minutes))
+        ]
+        results.append({
+            "day": schedule["day"],
+            "date": schedule["date"],
+            "free": free,
+            "busy": [
+                {"start": c["start_time"], "end": c["end_time"], "module": c["module"]}
+                for c in schedule["classes"]
+            ],
+        })
+    return {"window": f"{day_start}-{day_end}", "min_minutes": min_minutes, "days": results}
+
+
 # ---------- timetable sync (.ics) ----------
 
 # Tabula titles end in the module code plus a letter for the session type,
@@ -402,6 +465,20 @@ TOOL_SCHEMAS = [
         },
     },
     {
+        "name": "find_free_time",
+        "description": "Find free slots between classes. Use for 'when am I free?' and whenever suggesting a time for the gym, meals or study. Past time today is already excluded. Only knows about classes, not other plans.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "day": {"type": "string", "description": "First day: 'today', 'tomorrow', a weekday name (= the next one) or YYYY-MM-DD. Default today."},
+                "days": {"type": "integer", "description": "How many consecutive days to search, 1-14. Default 1; use 7 for 'this week'."},
+                "day_start": {"type": "string", "description": "Earliest time to consider, 24h HH:MM. Default 08:00."},
+                "day_end": {"type": "string", "description": "Latest time to consider, 24h HH:MM. Default 22:00."},
+                "min_minutes": {"type": "integer", "description": "Ignore gaps shorter than this, e.g. 90 for a gym session. Default 30."},
+            },
+        },
+    },
+    {
         "name": "get_week_schedule",
         "description": "Get classes for the next 7 days, starting today.",
         "input_schema": {"type": "object", "properties": {}},
@@ -423,6 +500,7 @@ TOOL_FUNCTIONS = {
     "remove_class": remove_class,
     "get_schedule": get_schedule,
     "get_week_schedule": get_week_schedule,
+    "find_free_time": find_free_time,
     "sync_timetable": sync_timetable,
 }
 
