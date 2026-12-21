@@ -43,7 +43,8 @@ User ──▶ Streamlit UI / CLI
 ## Setup
 
 ```bash
-python3.12 -m venv .venv   # Python 3.10+ && source .venv/bin/activate
+python3.12 -m venv .venv   # Python 3.10+
+source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env   # add your Anthropic API key and (optionally) TIMETABLE_ICS_URL
 streamlit run app.py   # web UI

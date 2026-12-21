@@ -168,8 +168,20 @@ def get_nutrition_history(days: int = 7) -> dict:
 
 # ---------- schedule ----------
 
+def _clean_time(value: str, field: str) -> str:
+    """Parse a 24h time and return it zero-padded ("9:00" -> "09:00"), so times sort and parse correctly later."""
+    try:
+        return datetime.strptime(value, "%H:%M").strftime("%H:%M")
+    except (TypeError, ValueError):
+        raise ValueError(f"{field} {value!r} isn't a valid 24-hour time like 09:00 or 14:30") from None
+
+
 def add_class(module: str, day: str, start_time: str, end_time: str, location: str | None = None) -> dict:
     weekday = _resolve_weekday(day)
+    start_time = _clean_time(start_time, "start_time")
+    end_time = _clean_time(end_time, "end_time")
+    if end_time <= start_time:  # safe to compare as strings now they're zero-padded
+        raise ValueError(f"end_time {end_time} must be after start_time {start_time}")
     with get_conn() as conn:
         cur = conn.execute(
             "INSERT INTO classes (day, start_time, end_time, module, location) VALUES (?, ?, ?, ?, ?)",

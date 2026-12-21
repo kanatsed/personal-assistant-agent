@@ -53,6 +53,26 @@ def test_schedule_today():
     assert len(tools.get_schedule()["classes"]) == 1
 
 
+def test_add_class_rejects_non_24h_time():
+    with pytest.raises(ValueError, match="valid 24-hour time"):
+        tools.add_class("Seminar", "Tuesday", "9am", "10:00")
+    assert tools.get_schedule("Tuesday")["classes"] == []  # nothing saved
+
+
+def test_add_class_zero_pads_time():
+    tools.add_class("Lecture", "Tuesday", "10:00", "11:00")
+    tools.add_class("Seminar", "Tuesday", "9:00", "9:50")
+    classes = tools.get_schedule("Tuesday")["classes"]
+    assert [(c["start_time"], c["end_time"]) for c in classes] == [("09:00", "09:50"), ("10:00", "11:00")]
+
+
+@pytest.mark.parametrize("start, end", [("15:00", "14:00"), ("14:00", "14:00")])
+def test_add_class_rejects_end_not_after_start(start, end):
+    with pytest.raises(ValueError, match="must be after"):
+        tools.add_class("Lab", "Wednesday", start, end)
+    assert tools.get_schedule("Wednesday")["classes"] == []
+
+
 def test_run_tool_errors_are_returned_not_raised():
     out, is_error = tools.run_tool("log_meal", {"description": "x", "calories": 1, "protein_g": 1, "eaten_on": "not-a-date"})
     assert is_error and "error" in json.loads(out)
