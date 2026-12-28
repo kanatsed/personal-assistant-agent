@@ -5,6 +5,7 @@ An LLM-powered personal assistant that tracks nutrition and manages a university
 > "Had a chicken wrap and a protein shake" → estimates and logs calories and protein
 > "Sync my timetable" → downloads the university calendar (.ics) and stores every dated event
 > "What have I got tomorrow?" → reads the timetable
+> "Dentist on 6 January at 2pm" → saves a one-off personal event
 > "Find me 90 minutes for the gym tomorrow and suggest when to eat" → finds real gaps between classes and plans around them
 > "How was my protein this week?" → daily totals, averages and days the target was met
 > "I've got lectures till 4, how much protein do I still need today?" → combines both
@@ -33,9 +34,10 @@ User ──▶ Streamlit UI / CLI
 ```
 
 - **Agent loop:** the model gets the conversation and a set of JSON-schema tools. When it responds with `tool_use`, the matching Python function runs and the result is sent back. This repeats until the model replies with text, with a cap on steps.
-- **Tools:** `log_meal`, `delete_meal`, `get_daily_nutrition`, `get_nutrition_history`, `set_targets`, `add_class`, `remove_class`, `get_schedule`, `get_week_schedule`, `find_free_time`, `sync_timetable`.
+- **Tools:** `log_meal`, `delete_meal`, `get_daily_nutrition`, `get_nutrition_history`, `set_targets`, `add_class`, `remove_class`, `add_event`, `remove_event`, `get_schedule`, `get_week_schedule`, `find_free_time`, `sync_timetable`.
 - **Timetable sync:** reads a private `.ics` link (Warwick Tabula export) from `.env` and stores real dated events (start/end, module, type, location), since the timetable changes week to week. Each sync replaces all future events in one transaction, so re-running never duplicates; past events are kept as history. Times are converted from UTC to UK time, cancelled/all-day events are skipped, and a failed download keeps the old timetable. Error messages never include the link, since it contains a private token.
-- **Free-time finder:** gaps between classes are calculated in Python, not by the model, because LLMs are unreliable at time arithmetic. It merges overlapping classes, skips time already passed today and ignores gaps that are too short; the model then plans gym, meals or study inside those slots.
+- **Personal events:** one-off plans like appointments go in their own `personal_events` table, not the synced `events` table, so re-syncing the timetable never deletes them. Schedules and the sidebar show them alongside classes but marked as personal (📌, with a title instead of a module), and the free-time finder plans around them.
+- **Free-time finder:** gaps between classes and personal events are calculated in Python, not by the model, because LLMs are unreliable at time arithmetic. It merges overlapping items, skips time already passed today and ignores gaps that are too short; the model then plans gym, meals or study inside those slots.
 - **Saved chat:** each finished turn, including tool calls, is stored in SQLite, so the conversation survives refreshes and restarts. Everything is kept, but only the last 20 exchanges are sent to the model to limit cost. Messages are stamped with the time sent, so "today" in an old message isn't misread.
 - **Nutrition tab:** Altair bar charts of daily calories and protein for the last 7 or 30 days, each with its target line (two charts rather than one with two y-axes). Days with nothing logged show as gaps and are left out of averages, so forgetting to log doesn't look like eating nothing. A table view is included.
 - **Error handling:** tool exceptions go back to the model as `is_error` results so it can recover, rather than crashing the app.
@@ -56,7 +58,7 @@ pytest                 # tests
 
 The app has no login, so any copy without a `.env` file runs as a demo (or set `DEMO_MODE=1`):
 
-- Each visitor gets a separate temporary SQLite database filled with made-up meals and classes.
+- Each visitor gets a separate temporary SQLite database filled with made-up meals and classes; anything they add, including personal events, stays in their own copy.
 - Messages are limited per visitor and per day, to cap API costs.
 - The real timetable link is never loaded, and error details aren't shown.
 

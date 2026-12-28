@@ -56,15 +56,18 @@ with st.sidebar:
             for m in n["meals"]:
                 st.write(f"{m['description']}: {m['calories']} kcal, {m['protein_g']:g} g")
 
-    st.subheader("Classes")
-    classes = tools.get_schedule("today")["classes"]
-    if classes:
-        for c in classes:
+    st.subheader("Schedule")
+    items = tools.get_schedule("today")["classes"]
+    if items:
+        for c in items:
             loc = f" · {c['location']}" if c["location"] else ""
-            kind = f" ({c['type']})" if c.get("type") else ""
-            st.write(f"**{c['start_time']}–{c['end_time']}** {c['module']}{kind}{loc}")
+            if c["source"] == "personal":  # the user's own plans, styled apart from lectures
+                st.write(f"📌 **{c['start_time']}–{c['end_time']}** *{c['title']}* (personal){loc}")
+            else:
+                kind = f" ({c['type']})" if c.get("type") else ""
+                st.write(f"**{c['start_time']}–{c['end_time']}** {c['module']}{kind}{loc}")
     else:
-        st.caption("No classes today.")
+        st.caption("Nothing scheduled today.")
     free = tools.find_free_time("today")["days"][0]["free"]
     if free:
         st.caption("Free: " + ", ".join(f"{f['start']}–{f['end']}" for f in free))

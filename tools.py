@@ -176,12 +176,18 @@ def _clean_time(value: str, field: str) -> str:
         raise ValueError(f"{field} {value!r} isn't a valid 24-hour time like 09:00 or 14:30") from None
 
 
-def add_class(module: str, day: str, start_time: str, end_time: str, location: str | None = None) -> dict:
-    weekday = _resolve_weekday(day)
+def _clean_times(start_time: str, end_time: str) -> tuple[str, str]:
+    """Validate a start/end pair: both valid 24h times, end after start."""
     start_time = _clean_time(start_time, "start_time")
     end_time = _clean_time(end_time, "end_time")
     if end_time <= start_time:  # safe to compare as strings now they're zero-padded
         raise ValueError(f"end_time {end_time} must be after start_time {start_time}")
+    return start_time, end_time
+
+
+def add_class(module: str, day: str, start_time: str, end_time: str, location: str | None = None) -> dict:
+    weekday = _resolve_weekday(day)
+    start_time, end_time = _clean_times(start_time, end_time)
     with get_conn() as conn:
         cur = conn.execute(
             "INSERT INTO classes (day, start_time, end_time, module, location) VALUES (?, ?, ?, ?, ?)",
@@ -196,8 +202,30 @@ def remove_class(class_id: int) -> dict:
     return {"removed": cur.rowcount > 0, "id": class_id}
 
 
+def add_event(title: str, date: str, start_time: str, end_time: str, location: str | None = None) -> dict:
+    """Add a one-off personal event on a specific date."""
+    on = _resolve_day(date)  # same date parsing as get_schedule ('tomorrow', 'Friday', YYYY-MM-DD)
+    start_time, end_time = _clean_times(start_time, end_time)
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO personal_events (title, date, start_time, end_time, location) VALUES (?, ?, ?, ?, ?)",
+            (title, on.isoformat(), start_time, end_time, location),
+        )
+    return {"added": True, "id": cur.lastrowid, "date": on.isoformat(), "day": DAYS[on.weekday()]}
+
+
+def remove_event(event_id: int) -> dict:
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM personal_events WHERE id = ?", (event_id,))
+    return {"removed": cur.rowcount > 0, "id": event_id}
+
+
 def get_schedule(day: str | None = None) -> dict:
-    """Classes on one date: synced timetable events + any manual weekly classes."""
+    """Everything on one date, sorted by start time: synced timetable events,
+    manual weekly classes and personal events.
+
+    Each item's `source` says where it came from. Personal events have a
+    `title` instead of a `module`, so they can't be mistaken for lectures."""
     on = _resolve_day(day)
     weekday = DAYS[on.weekday()]
     with get_conn() as conn:
@@ -209,6 +237,10 @@ def get_schedule(day: str | None = None) -> dict:
             "SELECT id, start_time, end_time, module, location FROM classes WHERE day = ?",
             (weekday,),
         ).fetchall()
+        personal = conn.execute(
+            "SELECT id, start_time, end_time, title, location FROM personal_events WHERE date = ?",
+            (on.isoformat(),),
+        ).fetchall()
     # Timetable events have no id: they're managed by syncing, not remove_class.
     classes = [
         {"id": None, "start_time": e["start_at"][11:16], "end_time": e["end_at"][11:16],
@@ -216,12 +248,13 @@ def get_schedule(day: str | None = None) -> dict:
         for e in events
     ]
     classes += [{**dict(r), "type": None, "source": "manual"} for r in manual]
+    classes += [{**dict(r), "source": "personal"} for r in personal]
     classes.sort(key=lambda c: c["start_time"])
     return {"day": weekday, "date": on.isoformat(), "classes": classes}
 
 
 def get_week_schedule() -> dict:
-    """Classes for the next 7 days, starting today."""
+    """Classes and personal events for the next 7 days, starting today."""
     today = date.today()
     week = {}
     for i in range(7):
@@ -242,6 +275,13 @@ def _to_hhmm(minutes: int) -> str:
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
+def _busy_entry(item: dict) -> dict:
+    """A schedule item as shown in find_free_time's 'busy' list."""
+    if item["source"] == "personal":
+        return {"start": item["start_time"], "end": item["end_time"], "title": item["title"], "source": "personal"}
+    return {"start": item["start_time"], "end": item["end_time"], "module": item["module"]}
+
+
 def find_free_time(
     day: str | None = None,
     days: int = 1,
@@ -250,9 +290,10 @@ def find_free_time(
     min_minutes: int = 30,
     now: datetime | None = None,
 ) -> dict:
-    """Gaps between classes, for `days` days from `day`, within day_start-day_end.
+    """Gaps between classes and personal events, for `days` days from `day`,
+    within day_start-day_end.
 
-    Overlapping classes are merged, gaps shorter than min_minutes are dropped,
+    Overlapping items are merged, gaps shorter than min_minutes are dropped,
     and for today only time from `now` on counts."""
     open_at, close_at = _to_minutes(day_start), _to_minutes(day_end)
     if open_at >= close_at:
@@ -269,7 +310,7 @@ def find_free_time(
             now_rounded = -(-(now.hour * 60 + now.minute) // 5) * 5  # up to next 5 min
             cursor = max(cursor, now_rounded)
 
-        # Sweep through classes in start order, recording the gap before each one.
+        # Sweep through classes and events in start order, recording the gap before each one.
         gaps = []
         for c in schedule["classes"]:  # already sorted by start_time
             gaps.append((cursor, min(_to_minutes(c["start_time"]), close_at)))
@@ -285,10 +326,7 @@ def find_free_time(
             "day": schedule["day"],
             "date": schedule["date"],
             "free": free,
-            "busy": [
-                {"start": c["start_time"], "end": c["end_time"], "module": c["module"]}
-                for c in schedule["classes"]
-            ],
+            "busy": [_busy_entry(c) for c in schedule["classes"]],
         })
     return {"window": f"{day_start}-{day_end}", "min_minutes": min_minutes, "days": results}
 
@@ -448,7 +486,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "add_class",
-        "description": "Manually add a weekly recurring class (for things not in the synced university timetable).",
+        "description": "Manually add a weekly recurring class (for things not in the synced university timetable). For one-off plans like appointments, use add_event.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -471,8 +509,32 @@ TOOL_SCHEMAS = [
         },
     },
     {
+        "name": "add_event",
+        "description": "Add a one-off personal event on a specific date, e.g. 'dentist on 6 January at 2pm'. If the user gives no end time, assume a sensible length (e.g. 1 hour) and say so.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "e.g. 'Dentist'"},
+                "date": {"type": "string", "description": "YYYY-MM-DD (the next such date if no year is given), 'today', 'tomorrow' or a weekday name (= the next one, today included)"},
+                "start_time": {"type": "string", "description": "24h HH:MM"},
+                "end_time": {"type": "string", "description": "24h HH:MM"},
+                "location": {"type": "string"},
+            },
+            "required": ["title", "date", "start_time", "end_time"],
+        },
+    },
+    {
+        "name": "remove_event",
+        "description": "Remove a personal event by id (items with source 'personal' in get_schedule).",
+        "input_schema": {
+            "type": "object",
+            "properties": {"event_id": {"type": "integer"}},
+            "required": ["event_id"],
+        },
+    },
+    {
         "name": "get_schedule",
-        "description": "Get classes on one date (synced timetable events + manual weekly classes).",
+        "description": "Get everything on one date: synced timetable events, manual weekly classes and personal events (source 'personal', with a title instead of a module).",
         "input_schema": {
             "type": "object",
             "properties": {"day": {"type": "string", "description": "'today', 'tomorrow', a weekday name (= the next one, today included) or YYYY-MM-DD"}},
@@ -480,7 +542,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "find_free_time",
-        "description": "Find free slots between classes. Use for 'when am I free?' and whenever suggesting a time for the gym, meals or study. Past time today is already excluded. Only knows about classes, not other plans.",
+        "description": "Find free slots between classes and personal events. Use for 'when am I free?' and whenever suggesting a time for the gym, meals or study. Past time today is already excluded. Only knows about plans stored here.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -494,7 +556,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "get_week_schedule",
-        "description": "Get classes for the next 7 days, starting today.",
+        "description": "Get classes and personal events for the next 7 days, starting today.",
         "input_schema": {"type": "object", "properties": {}},
     },
     {
@@ -512,6 +574,8 @@ TOOL_FUNCTIONS = {
     "set_targets": set_targets,
     "add_class": add_class,
     "remove_class": remove_class,
+    "add_event": add_event,
+    "remove_event": remove_event,
     "get_schedule": get_schedule,
     "get_week_schedule": get_week_schedule,
     "find_free_time": find_free_time,

@@ -1,4 +1,4 @@
-"""SQLite storage for meals, classes, chat history and settings."""
+"""SQLite storage for meals, classes, personal events, chat history and settings."""
 
 import sqlite3
 from contextlib import contextmanager
@@ -59,6 +59,18 @@ def init_db():
                 location    TEXT
             );
             CREATE INDEX IF NOT EXISTS events_start ON events (start_at);
+
+            -- One-off personal plans (dentist, interview...). Kept apart from
+            -- `events` because sync_timetable replaces future rows there.
+            CREATE TABLE IF NOT EXISTS personal_events (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                title       TEXT NOT NULL,
+                date        TEXT NOT NULL,          -- YYYY-MM-DD
+                start_time  TEXT NOT NULL,          -- HH:MM
+                end_time    TEXT NOT NULL,          -- HH:MM
+                location    TEXT
+            );
+            CREATE INDEX IF NOT EXISTS personal_events_date ON personal_events (date);
 
             -- Chat history in the API's message format (see history.py).
             CREATE TABLE IF NOT EXISTS messages (
