@@ -78,6 +78,12 @@ CLASSES = [
     (4, "12:00", "13:00", "CS101 Programming", "lecture", "Hall A"),
 ]
 
+# (days from today, title, start, end, location): a one-off personal event, so
+# visitors see how it's shown next to classes. After 16:00, so it never clashes.
+PERSONAL_EVENTS = [
+    (1, "Dentist", "17:00", "17:45", "Campus Dental Practice"),
+]
+
 
 def _add_sample_data() -> None:
     today = date.today()
@@ -100,6 +106,9 @@ def _add_sample_data() -> None:
                     "INSERT INTO events (uid, start_at, end_at, module, type, location) VALUES (?, ?, ?, ?, ?, ?)",
                     (f"demo-{week}-{n}", f"{day}T{start}", f"{day}T{end}", module, kind, location),
                 )
+
+    for ahead, title, start, end, location in PERSONAL_EVENTS:
+        tools.add_event(title, (today + timedelta(days=ahead)).isoformat(), start, end, location)
 
 
 # ---------- usage limits ----------

@@ -58,7 +58,7 @@ pytest                 # tests
 
 The app has no login, so any copy without a `.env` file runs as a demo (or set `DEMO_MODE=1`):
 
-- Each visitor gets a separate temporary SQLite database filled with made-up meals and classes; anything they add, including personal events, stays in their own copy.
+- Each visitor gets a separate temporary SQLite database filled with made-up meals, classes and a personal event; anything they add, including personal events, stays in their own copy.
 - Messages are limited per visitor and per day, to cap API costs.
 - The real timetable link is never loaded, and error details aren't shown.
 

@@ -57,7 +57,9 @@ def test_sample_data_fills_the_charts_and_timetable():
     summary = as_visitor("a", tools.get_nutrition_history, 30)["summary"]
     assert summary["days_logged"] == 26
     assert 0 < summary["days_protein_target_met"] < 26
-    assert sum(len(c) for c in as_visitor("a", tools.get_week_schedule).values()) == len(demo.CLASSES)
+    week = as_visitor("a", tools.get_week_schedule).values()
+    assert sum(len(c) for c in week) == len(demo.CLASSES) + len(demo.PERSONAL_EVENTS)
+    assert [i["title"] for items in week for i in items if i["source"] == "personal"] == ["Dentist"]
 
 
 def test_visitors_cannot_load_the_real_timetable(monkeypatch):
