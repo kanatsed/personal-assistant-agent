@@ -1,14 +1,16 @@
 # Personal Assistant Agent
 
+**[Try the live demo](https://sedar-assistant.streamlit.app)** (made-up data, no sign-up; if it's asleep, click the button to wake it)
+
 An LLM-powered personal assistant that tracks nutrition and manages a university timetable through natural language. It's built on the Anthropic API with tool use, SQLite storage and a Streamlit web UI.
 
-> "Had a chicken wrap and a protein shake" → estimates and logs calories and protein
-> "Sync my timetable" → downloads the university calendar (.ics) and stores every dated event
-> "What have I got tomorrow?" → reads the timetable
-> "Dentist on 6 January at 2pm" → saves a one-off personal event
-> "Find me 90 minutes for the gym tomorrow and suggest when to eat" → finds real gaps between classes and plans around them
-> "How was my protein this week?" → daily totals, averages and days the target was met
-> "I've got lectures till 4, how much protein do I still need today?" → combines both
+- "Had a chicken wrap and a protein shake" → estimates and logs calories and protein
+- "Sync my timetable" → downloads the university calendar (.ics) and stores every dated event
+- "What have I got tomorrow?" → reads the timetable
+- "Dentist on 6 January at 2pm" → saves a one-off personal event
+- "Find me 90 minutes for the gym tomorrow and suggest when to eat" → finds real gaps between classes and plans around them
+- "How was my protein this week?" → daily totals, averages and days the target was met
+- "I've got lectures till 4, how much protein do I still need today?" → combines both
 
 ![Planning a gym session around classes](docs/chat.png)
 
@@ -71,7 +73,3 @@ ANTHROPIC_API_KEY = "a separate key with a low spend limit"
 ## Tech
 
 Python · Anthropic API (tool use) · SQLite · Streamlit · Altair · icalendar · pytest
-
-## Roadmap
-
-- Hosted demo
